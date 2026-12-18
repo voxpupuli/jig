@@ -101,8 +101,9 @@ func TestModuleConfig_WriteRoundTrip(t *testing.T) {
 				"fixtures":     []any{"example/one", "example/two"},
 			},
 		},
-		Renew: RenewConfig{Paths: []string{"Rakefile"}},
-		Build: BuildConfig{Action: BuildActionDeny, Exceptions: []string{"/extra.txt"}},
+		Renew:  RenewConfig{Paths: []string{"Rakefile"}},
+		Build:  BuildConfig{Action: BuildActionDeny, Exceptions: []string{"/extra.txt"}},
+		Runner: ModuleRunner{Volumes: []string{"../dep_mod:/deps/dep_mod:Z"}},
 	}
 
 	if err := cfg.Write(dir); err != nil {
@@ -121,6 +122,9 @@ func TestModuleConfig_WriteRoundTrip(t *testing.T) {
 	}
 	if loaded.Build.Action != cfg.Build.Action || len(loaded.Build.Exceptions) != 1 {
 		t.Errorf("Build: got %+v, want %+v", loaded.Build, cfg.Build)
+	}
+	if !reflect.DeepEqual(loaded.Runner, cfg.Runner) {
+		t.Errorf("Runner: got %+v, want %+v", loaded.Runner, cfg.Runner)
 	}
 }
 

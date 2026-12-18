@@ -37,6 +37,7 @@ type ModuleConfig struct {
 	Template ModuleTemplate `toml:"template,omitempty"`
 	Renew    RenewConfig    `toml:"renew,omitempty"`
 	Build    BuildConfig    `toml:"build,omitempty"`
+	Runner   ModuleRunner   `toml:"runner,omitempty"`
 }
 
 // ModuleTemplate records which template source the module was scaffolded
@@ -76,6 +77,15 @@ func (t ModuleTemplate) SameSource(o ModuleTemplate) bool {
 // nothing can be overwritten accidentally.
 type RenewConfig struct {
 	Paths []string `toml:"paths,omitempty"`
+}
+
+// ModuleRunner is the module's part of the container runner settings. Which
+// runner, engine and image to use is the user's decision (see RunnerConfig),
+// so those are deliberately not read from jig.toml.
+type ModuleRunner struct {
+	// Volumes are extra "source:target[:options]" mounts. Only sources in
+	// or next to the module are accepted; see ResolveVolumes.
+	Volumes []string `toml:"volumes,omitempty"`
 }
 
 // BuildConfig controls which files go into the module package. Action is the
@@ -139,6 +149,8 @@ const moduleConfigHeader = `# Per-module jig configuration.
 # [build]     action = "allow" or "deny" (default "deny") with exceptions =
 #             [...]. Deny packages only the Puppet module spec allowlist plus
 #             the exceptions; allow packages everything except the exceptions.
+# [runner]    volumes = ["../dep:/deps/dep:Z"] -- extra mounts for the voxbox
+#             container. Sources must be in the module or next to it.
 `
 
 // Write saves the config as jig.toml in the module directory.

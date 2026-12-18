@@ -312,6 +312,35 @@ func TestRunner_VoxboxBundleInvocation(t *testing.T) {
 	}
 }
 
+// Extra volumes follow the module mount, before the image, on both paths.
+func TestRunner_VoxboxVolumes(t *testing.T) {
+	withGetwd(t, func() (string, error) { return "/src/mymodule", nil })
+	r := Runner{Type: "voxbox", Volumes: []string{"/src/dep:/deps/dep:Z", "cache:/cache"}}
+	mounts := []string{
+		"run", "--rm", "-i",
+		"-v", "/src/mymodule:/repo:Z",
+		"-w", "/repo",
+		"-v", "/src/dep:/deps/dep:Z",
+		"-v", "cache:/cache",
+	}
+
+	_, args, err := r.resolveRake([]string{"spec"})
+	if err != nil {
+		t.Fatalf("resolveRake: unexpected error: %v", err)
+	}
+	if want := append(mounts[:len(mounts):len(mounts)], defaultImage, "spec"); !equal(args, want) {
+		t.Fatalf("resolveRake argv mismatch:\n got  %#v\n want %#v", args, want)
+	}
+
+	_, args, err = r.resolveBundle([]string{"exec", "msync", "update"})
+	if err != nil {
+		t.Fatalf("resolveBundle: unexpected error: %v", err)
+	}
+	if want := append(mounts[:len(mounts):len(mounts)], "--entrypoint", "bundle", defaultImage, "exec", "msync", "update"); !equal(args, want) {
+		t.Fatalf("resolveBundle argv mismatch:\n got  %#v\n want %#v", args, want)
+	}
+}
+
 // An unrecognised runner type must be a hard error on both paths, not a silent
 // fallback to the local bundle (which would defeat opting into a container).
 func TestRunner_UnknownTypeErrors(t *testing.T) {

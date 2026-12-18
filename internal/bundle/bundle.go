@@ -34,6 +34,9 @@ type Runner struct {
 	Type   string
 	Engine string
 	Image  string
+	// Volumes are extra "source:target[:options]" mounts for the container,
+	// passed to the engine as is. The local runner ignores them.
+	Volumes []string
 }
 
 // RunRake runs the given rake task(s) against the current module. Locally this
@@ -56,6 +59,11 @@ func RunBundle(r Runner, bundleArgs []string) error {
 		return err
 	}
 	return run(name, args)
+}
+
+// IsContainer reports whether commands run inside a container.
+func (r Runner) IsContainer() bool {
+	return r.Type == "voxbox" || r.Type == "container"
 }
 
 func (r Runner) resolveRake(rakeArgs []string) (string, []string, error) {
@@ -104,6 +112,9 @@ func (r Runner) container(extraOpts, cmd []string) (string, []string, error) {
 	// non-SELinux hosts but required for podman on SELinux systems (the
 	// voxpupuli norm). -i keeps stdin open for prompts.
 	args := []string{"run", "--rm", "-i", "-v", cwd + ":/repo:Z", "-w", "/repo"}
+	for _, v := range r.Volumes {
+		args = append(args, "-v", v)
+	}
 	args = append(args, extraOpts...)
 	args = append(args, image)
 	args = append(args, cmd...)

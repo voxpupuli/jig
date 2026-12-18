@@ -21,6 +21,7 @@ ssh_accept_new = false
 type   = "local"                            # "local" (default) or "voxbox"
 engine = "docker"                           # "docker" (default) or "podman"
 image  = "ghcr.io/voxpupuli/voxbox:latest"
+volumes = ["/srv/puppet/dep_mod:/deps/dep_mod:Z"]  # extra mounts (default none)
 
 # Defaults for template variables when a module is created or converted.
 # See "Template variables" below.

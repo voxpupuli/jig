@@ -46,6 +46,9 @@ type RunnerConfig struct {
 	Type   string `mapstructure:"type"`
 	Engine string `mapstructure:"engine"`
 	Image  string `mapstructure:"image"`
+	// Volumes are extra "source:target[:options]" container mounts, used
+	// together with those in the module's jig.toml (see ResolveVolumes).
+	Volumes []string `mapstructure:"volumes"`
 }
 
 func Load(path string, logger *logrus.Logger) (Config, error) {
