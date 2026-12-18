@@ -210,6 +210,73 @@ func TestRunBundle_AlwaysInvokesBundle(t *testing.T) {
 	}
 }
 
+// Every task must run even when earlier ones fail (#106), with the extra args
+// forwarded to each, and the first failure's exit code propagated once at the
+// end.
+func TestRunRakeTasks_RunsAllAndPropagatesFirstFailure(t *testing.T) {
+	cases := []struct {
+		name  string
+		codes map[string]int
+		want  []int // osExit calls
+	}{
+		{"all pass", nil, nil},
+		{"syntax fails", map[string]int{"validate": 3}, []int{3}},
+		{"lint fails", map[string]int{"lint": 2}, []int{2}},
+		{"last fails", map[string]int{"rubocop": 5}, []int{5}},
+		{"several fail", map[string]int{"lint": 2, "rubocop": 5}, []int{2}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var ran []string
+			var exits []int
+			withSeams(t,
+				func(name string, arg ...string) *exec.Cmd {
+					if len(exits) > 0 {
+						t.Error("task started after osExit was called")
+					}
+					ran = append(ran, strings.Join(arg, " "))
+					code := strconv.Itoa(c.codes[arg[2]]) // exec rake <task>
+					return fakeExec(map[string]string{"GO_HELPER_EXIT": code})(name, arg...)
+				},
+				func(code int) { exits = append(exits, code) },
+			)
+
+			err := RunRakeTasks(Runner{}, []string{"validate", "lint", "rubocop"}, []string{"--trace"})
+			if (err != nil) != (len(c.want) > 0) {
+				t.Fatalf("unexpected error result: %v", err)
+			}
+			want := []string{"exec rake validate --trace", "exec rake lint --trace", "exec rake rubocop --trace"}
+			if !equal(ran, want) {
+				t.Fatalf("tasks run:\n got  %#v\n want %#v", ran, want)
+			}
+			if fmt.Sprint(exits) != fmt.Sprint(c.want) {
+				t.Fatalf("osExit calls: got %v, want %v", exits, c.want)
+			}
+		})
+	}
+}
+
+// If the command can't be started, the remaining tasks would fail identically,
+// so the error is returned straight away without calling osExit.
+func TestRunRakeTasks_StartFailureStops(t *testing.T) {
+	calls := 0
+	withSeams(t,
+		func(string, ...string) *exec.Cmd {
+			calls++
+			return exec.Command("/nonexistent/jig-test-no-such-binary")
+		},
+		func(int) { t.Error("osExit must not be called for a start failure") },
+	)
+
+	if err := RunRakeTasks(Runner{}, []string{"validate", "lint"}, nil); err == nil {
+		t.Fatal("expected an error when the command cannot start, got nil")
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 attempt, got %d", calls)
+	}
+}
+
 // --- Runner resolution -----------------------------------------------------
 
 // withGetwd swaps the osGetwd seam so the container runner sees a deterministic
