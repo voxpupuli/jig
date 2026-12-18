@@ -28,6 +28,10 @@ paths = []
 [build]
 action     = "deny"
 exceptions = []
+
+# Extra volumes for the voxbox container.
+[runner]
+volumes = ["../dep_mod:/deps/dep_mod:Z"]
 ```
 
 ## `[template]`
@@ -76,9 +80,18 @@ Puppet module specification allowlist, `"allow"` packages everything) and
 [build documentation](commands/build.md#adjusting-the-file-selection) for
 details.
 
+## `[runner]`
+
+`volumes` lists extra directories to mount when commands
+[run through voxbox](voxbox.md#mounting-additional-volumes), for example
+internal modules the spec tests depend on. Sources must be in the module
+or next to it. `volumes` is the only runner setting read from `jig.toml`;
+`type`, `engine` and `image` belong in the [user config](configuration.md).
+
 ## Trust decisions are never read from `jig.toml`
 
 Settings like `ssh_accept_new` are deliberately read only from the
 [user config](configuration.md), environment, or flags — never from
 `jig.toml` or `metadata.json`: a cloned repository must not be able to
-change security behavior for the people who clone it.
+change security behavior for the people who clone it. For the same reason,
+`[runner]` volumes in `jig.toml` cannot mount arbitrary host paths.

@@ -68,6 +68,13 @@ place. Each links to the full documentation.
   toolchain** (`bundle` plus the module's gems) — or a container engine
   with the voxbox runner enabled. See
   [Running through voxbox](voxbox.md).
+- **Volumes in `jig.toml` cannot mount arbitrary host paths.** Sources
+  must be in the module or next to it, and hidden neighbours such as
+  `../.ssh` are refused; put anything else in your own `config.toml`. See
+  [Mounting additional volumes](voxbox.md#mounting-additional-volumes).
+- **`type`, `engine`, and `image` under `[runner]` in `jig.toml` are
+  silently ignored.** Only `volumes` is read there; the rest belong in your
+  own config. See [jig.toml](jig-toml.md#runner).
 
 ## Scaffolding
 
