@@ -49,7 +49,10 @@ depends on what's there:
 In every case, including an unchanged, already-valid `metadata.json`, jig
 writes `jig.toml` too if the module doesn't already have one — including on
 the repair path, since its own warning about `template-url` points at a
-`[template]` section that has to actually exist.
+`[template]` section that has to actually exist. It records the version of
+jig that ran the conversion there, as `version` in the
+[`[jig]` section](../jig-toml.md#jig); converting again with a
+different jig version updates it.
 
 In every case except a broken `metadata.json`, jig then renders the embedded
 templates for these three files and overwrites the module's copies, creating
@@ -69,6 +72,20 @@ doesn't pile up backups. Use `--dry-run` to see which files would be backed
 up before anything is written. Custom spec setup usually belongs in
 `spec/spec_helper_local.rb`, which jig's `spec_helper.rb` loads if it exists
 and convert never touches.
+
+Convert also adds these starter files, the same ones
+[`jig new module`](new.md) creates, if the module doesn't have them. An
+existing file is never changed:
+
+| File | Added when |
+|------|------------|
+| `README.md` | There is no README under any extension (`README`, `README.markdown`, ...) |
+| `CHANGELOG.md` | There is no CHANGELOG under any extension |
+| `.rubocop.yml` | It doesn't exist |
+| `hiera.yaml` and `data/common.yaml` | There is no `hiera.yaml`; an existing `hiera.yaml` may keep its data elsewhere, so `data/common.yaml` is not added next to it |
+
+`README.md` and `CHANGELOG.md` are skeletons to fill in; the changelog
+starts at release 0.1.0, so adjust it to your module's version.
 
 It then removes `Gemfile.lock` if present — it locks the dependency set of
 the `Gemfile` convert just replaced, so leaving it in place makes the next
@@ -103,8 +120,8 @@ voxpupuli-acceptance, whether you run it locally or through
 | `-t, --template-dir`, `--template-url`, `--template-ref`, `--ssh-accept-new` | Template source to resolve variables against (a url and ref are also recorded in `jig.toml`); see [template source flags](new.md#template-source-flags) |
 | `--template-var name=value` | Set a [template variable](../custom-templates.md#template-variables); repeatable |
 
-`Gemfile`, `Rakefile`, and `spec/spec_helper.rb` always come from jig's
-embedded templates, and no allowlist is required. The template source
+Every file convert writes comes from jig's embedded templates, and no
+allowlist is required. The template source
 (the flags above, then `template_dir` from your config) is used only to
 resolve the template's [variables](../custom-templates.md#template-variables)
 and, for `--template-url`, to record the url and ref in `jig.toml`. A

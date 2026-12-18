@@ -54,8 +54,12 @@ func TestConvertCmd_MissingMetadata_SkipInterviewUsesFlagsAndConfig(t *testing.T
 		t.Errorf("summary: got %q, want %q", meta.Summary, "widgets")
 	}
 
-	if _, err := os.Stat(filepath.Join(moduleDir, config.ModuleConfigFileName)); err != nil {
-		t.Errorf("expected jig.toml to be created: %v", err)
+	cfg, err := config.LoadModuleConfig(moduleDir)
+	if err != nil {
+		t.Fatalf("failed to read jig.toml: %v", err)
+	}
+	if cfg.Jig.Version != Version() {
+		t.Errorf("[jig] version: got %q, want %q", cfg.Jig.Version, Version())
 	}
 	if _, err := os.Stat(filepath.Join(moduleDir, "Gemfile")); err != nil {
 		t.Errorf("expected Gemfile to be created: %v", err)

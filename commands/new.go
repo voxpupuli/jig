@@ -107,6 +107,7 @@ func (a *App) newModuleCmd() *cobra.Command {
 				TemplateURL:    src.URL,
 				TemplateRef:    src.Ref,
 				TemplateCommit: src.Commit,
+				JigVersion:     Version(),
 			}
 
 			skipInterview, _ := cmd.Flags().GetBool("skip-interview")

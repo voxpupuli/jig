@@ -19,7 +19,7 @@ ARG TARGETARCH
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath \
-    -ldflags="-s -w -X github.com/voxpupuli/jig/commands.version=${VERSION}" \
+    -ldflags="-s -w -X github.com/voxpupuli/jig/v2/commands.version=${VERSION}" \
     -o /jig
 
 # Runtime stage: minimal alpine with CA certificates for HTTPS git remotes.

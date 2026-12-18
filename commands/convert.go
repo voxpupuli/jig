@@ -34,7 +34,14 @@ that differs from jig's version is saved to <file>.orig first (or
 <file>.orig.N if a backup is already there), so customization can be merged
 back.
 
-Those three files always come from jig's embedded templates, and no
+It also adds the starter files jig new module creates, from the embedded
+templates, where the module has none: README.md, CHANGELOG.md, .rubocop.yml,
+and hiera.yaml with data/common.yaml. Existing ones are never changed.
+
+The jig version that ran the conversion is recorded as version in the [jig]
+section of jig.toml.
+
+All of these files always come from jig's embedded templates, and no
 allowlist is required. The template source (--template-dir/--template-url,
 then template_dir from the jig config) is used only to resolve the
 template's variables and, for --template-url, to record the url and ref in
@@ -89,6 +96,7 @@ in jig.toml for jig renew and jig new to use.`,
 				Manifest:    manifest,
 				FlagVars:    flagVars,
 				GlobalVars:  a.Config.GlobalTemplateVars,
+				JigVersion:  Version(),
 			}
 
 			metadataPath := filepath.Join(cwd, "metadata.json")

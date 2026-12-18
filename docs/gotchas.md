@@ -102,7 +102,9 @@ per-module checklist. The highlights:
   to run `jig validate` and `jig test unit` on a PDK-generated module. A
   customized copy is saved as `<file>.orig` first, so merge back any gems
   or rake tasks you still need. `.fixtures.yml`, `.rubocop.yml`, and
-  `.puppet-lint.rc` are still used afterwards; don't delete them.
+  `.puppet-lint.rc` are still used afterwards; don't delete them. It also
+  adds a `README.md`, `CHANGELOG.md`, `.rubocop.yml`, and `hiera.yaml`
+  (with `data/common.yaml`) if the module has none.
 - [`jig validate`](commands/validate.md) mirrors `pdk validate` (syntax,
   puppet-lint, rubocop).
 - Leftover `.pdkignore` files are ignored by

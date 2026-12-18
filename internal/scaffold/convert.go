@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/voxpupuli/jig/v2/internal/config"
@@ -30,9 +31,11 @@ var pdkArtifacts = []struct {
 	Name   string
 	UsedBy string
 	Hint   string
+	// HintDone is text whose presence in the file means Hint was followed.
+	HintDone string
 }{
 	{Name: ".fixtures.yml", UsedBy: "rspec-puppet (rake spec_prep)"},
-	{Name: ".rubocop.yml", UsedBy: "rubocop", Hint: "add `inherit_gem: { voxpupuli-test: rubocop.yml }` to build on voxpupuli-test's baseline"},
+	{Name: ".rubocop.yml", UsedBy: "rubocop", Hint: "add `inherit_gem: { voxpupuli-test: rubocop.yml }` to build on voxpupuli-test's baseline", HintDone: "voxpupuli-test"},
 	{Name: ".puppet-lint.rc", UsedBy: "puppet-lint"},
 	{Name: ".sync.yml", UsedBy: "modulesync (jig msync), if you use it"},
 	{Name: ".pdkignore"},
@@ -76,14 +79,19 @@ type ConvertOptions struct {
 	// GlobalVars returns the user config layers for a module (see
 	// config.Config.GlobalTemplateVars); nil means none.
 	GlobalVars func(author, module string) ([]map[string]any, error)
+
+	// JigVersion is recorded in jig.toml's [jig] section as the version
+	// that converted the module; empty records nothing.
+	JigVersion string
 }
 
 // ConvertModule brings an existing module onto the toolchain jig's other
 // commands expect: it ensures metadata.json exists and is at least minimally
 // valid (creating or repairing it as needed), ensures jig.toml exists and
-// records the template source and resolved template variables, and
+// records the jig version, template source, and resolved template variables,
 // (re)writes Gemfile, Rakefile, and spec/spec_helper.rb from jig's embedded
-// templates.
+// templates, and adds the starter files a new module gets (README.md,
+// hiera.yaml, ...) where the module has none.
 func ConvertModule(opts ConvertOptions) error {
 	out := opts.Out
 	if out == nil {
@@ -109,7 +117,11 @@ func ConvertModule(opts ConvertOptions) error {
 	// perfectly valid but pre-jig.toml metadata.json needs one too, and
 	// repair's own "move template-url to [template] in jig.toml" warning
 	// only makes sense if that file actually exists afterward.
-	if err := writeJigToml(opts, out); err != nil {
+	data, err := convertTemplateData(opts)
+	if err != nil {
+		return err
+	}
+	if err := writeJigToml(opts, data, out); err != nil {
 		return err
 	}
 
@@ -127,7 +139,7 @@ func ConvertModule(opts ConvertOptions) error {
 	for _, f := range filesToUpdate {
 		fullDestPath := filepath.Join(opts.TargetDir, f.DestPath)
 
-		content, err := renderer.Render(f.TemplatePath, nil)
+		content, err := renderer.Render(f.TemplatePath, data)
 		if err != nil {
 			return fmt.Errorf("error while parsing template %s: %w", f.TemplatePath, err)
 		}
@@ -140,8 +152,75 @@ func ConvertModule(opts ConvertOptions) error {
 	if err := removeStaleLockFiles(opts.TargetDir, opts.DryRun, out); err != nil {
 		return err
 	}
+	// Before adding files, so a .rubocop.yml jig is about to create isn't
+	// reported as a PDK leftover.
 	warnAboutPDKArtifacts(opts.TargetDir, out)
 
+	return addStarterFiles(opts.TargetDir, renderer, data, opts.DryRun, out)
+}
+
+// starterFiles are the files a new module gets that convert adds only when
+// the module has no equivalent; an existing one is never touched. Each group
+// is added as a whole or not at all: data/common.yaml is only meaningful to
+// the hiera.yaml jig ships, while an existing hiera.yaml may keep its data
+// elsewhere.
+var starterFiles = []struct {
+	// Files are paths relative to both the module root and the module/
+	// template tree. The first one is what decides whether the module
+	// already has an equivalent.
+	Files []string
+	// AnyExtension also accepts the first file's name with any extension,
+	// in any case (README, readme.markdown) as an equivalent.
+	AnyExtension bool
+}{
+	{Files: []string{"README.md"}, AnyExtension: true},
+	{Files: []string{"CHANGELOG.md"}, AnyExtension: true},
+	{Files: []string{".rubocop.yml"}},
+	{Files: []string{"hiera.yaml", "data/common.yaml"}},
+}
+
+// addStarterFiles creates the starterFiles the module is missing.
+func addStarterFiles(targetDir string, renderer Renderer, data moduleTemplateData, dryRun bool, out io.Writer) error {
+	entries, err := os.ReadDir(targetDir)
+	if err != nil {
+		return fmt.Errorf("failed to list %s: %w", targetDir, err)
+	}
+	stem := func(name string) string {
+		return strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
+	}
+
+	for _, group := range starterFiles {
+		if slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+			return e.Name() == group.Files[0] || (group.AnyExtension && stem(e.Name()) == stem(group.Files[0]))
+		}) {
+			continue
+		}
+
+		for _, name := range group.Files {
+			path := filepath.Join(targetDir, filepath.FromSlash(name))
+			if _, err := os.Lstat(path); err == nil {
+				continue
+			} else if !os.IsNotExist(err) {
+				return fmt.Errorf("failed to stat %s: %w", path, err)
+			}
+
+			if dryRun {
+				fmt.Fprintf(out, "would create %s\n", path)
+				continue
+			}
+			content, err := renderer.Render("module/"+name, data)
+			if err != nil {
+				return fmt.Errorf("failed to render template %s: %w", name, err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				return fmt.Errorf("failed to create directory for %s: %w", path, err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+				return fmt.Errorf("failed to write %s: %w", path, err)
+			}
+			fmt.Fprintf(out, "created %s\n", path)
+		}
+	}
 	return nil
 }
 
@@ -242,7 +321,7 @@ func warnAboutPDKArtifacts(targetDir string, out io.Writer) {
 			continue
 		}
 		msg := fmt.Sprintf("note: %s is still read by %s, keep it", a.Name, a.UsedBy)
-		if a.Hint != "" {
+		if a.Hint != "" && !hasHint(filepath.Join(targetDir, a.Name), a.HintDone) {
 			msg += "; " + a.Hint
 		}
 		fmt.Fprintln(out, msg)
@@ -252,12 +331,18 @@ func warnAboutPDKArtifacts(targetDir string, out io.Writer) {
 	}
 }
 
+// hasHint reports whether the file at path already contains done.
+func hasHint(path, done string) bool {
+	content, err := os.ReadFile(path)
+	return err == nil && done != "" && strings.Contains(string(content), done)
+}
+
 // writeJigToml creates jig.toml if the module doesn't have one, and records
-// the template source and resolved template variables in it. Values already
+// the jig version, template source, and resolved template variables in it. Values already
 // in jig.toml win over the user config, which only fills variables the
 // module doesn't have yet. An existing jig.toml is rewritten only when
 // something changed.
-func writeJigToml(opts ConvertOptions, out io.Writer) error {
+func writeJigToml(opts ConvertOptions, data moduleTemplateData, out io.Writer) error {
 	jigTomlPath := filepath.Join(opts.TargetDir, config.ModuleConfigFileName)
 	_, statErr := os.Stat(jigTomlPath)
 	if statErr != nil && !os.IsNotExist(statErr) {
@@ -272,11 +357,7 @@ func writeJigToml(opts ConvertOptions, out io.Writer) error {
 
 	var globals []map[string]any
 	if opts.GlobalVars != nil {
-		author, moduleName, err := moduleIdentity(opts)
-		if err != nil {
-			return err
-		}
-		if globals, err = opts.GlobalVars(author, moduleName); err != nil {
+		if globals, err = opts.GlobalVars(data.ForgeUser, data.ModuleName); err != nil {
 			return err
 		}
 	}
@@ -295,6 +376,20 @@ func writeJigToml(opts ConvertOptions, out io.Writer) error {
 	if len(vars) > 0 {
 		updated.Template.Vars = vars
 	}
+	if opts.JigVersion != "" {
+		updated.Jig.Version = opts.JigVersion
+	}
+
+	templateChanged := !updated.Template.SameSource(current.Template) || !config.VarsEqual(updated.Template.Vars, current.Template.Vars)
+	versionChanged := updated.Jig != current.Jig
+	var changed []string
+	if templateChanged {
+		changed = append(changed, "[template]")
+	}
+	if versionChanged {
+		changed = append(changed, "[jig]")
+	}
+	sections := strings.Join(changed, " and ")
 
 	switch {
 	case !exists && opts.DryRun:
@@ -304,42 +399,52 @@ func writeJigToml(opts ConvertOptions, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "created %s\n", jigTomlPath)
-	case updated.Template.SameSource(current.Template) && config.VarsEqual(updated.Template.Vars, current.Template.Vars):
+	case len(changed) == 0:
 	case opts.DryRun:
-		fmt.Fprintf(out, "would update [template] in %s\n", jigTomlPath)
+		fmt.Fprintf(out, "would update %s in %s\n", sections, jigTomlPath)
 	default:
-		if err := updated.Write(opts.TargetDir); err != nil {
+		if templateChanged {
+			err = updated.Write(opts.TargetDir)
+		} else {
+			err = config.RecordJigVersion(opts.TargetDir, opts.JigVersion)
+		}
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "updated [template] in %s\n", jigTomlPath)
+		fmt.Fprintf(out, "updated %s in %s\n", sections, jigTomlPath)
 	}
 	return nil
 }
 
-// moduleIdentity returns the Forge author and module name the user config's
-// [template.vars.<author>.<module>] sections are matched against: from
-// metadata.json when it exists, otherwise the same way createMetadata
-// derives them.
-func moduleIdentity(opts ConvertOptions) (author, moduleName string, err error) {
+// convertTemplateData returns the data convert's templates render with; its
+// ForgeUser and ModuleName are also what the user config's
+// [template.vars.<author>.<module>] sections are matched against. It comes
+// from metadata.json when that exists, otherwise (a dry run that would
+// create it) it is derived the same way createMetadata does.
+func convertTemplateData(opts ConvertOptions) (moduleTemplateData, error) {
 	metadataPath := filepath.Join(opts.TargetDir, "metadata.json")
+	var meta module.Metadata
 	if _, statErr := os.Stat(metadataPath); statErr == nil {
-		meta, err := module.ReadMetadata(metadataPath)
-		if err != nil {
-			return "", "", fmt.Errorf("%s: %w", metadataPath, err)
+		var err error
+		if meta, err = module.ReadMetadata(metadataPath); err != nil {
+			return moduleTemplateData{}, fmt.Errorf("%s: %w", metadataPath, err)
 		}
-		return meta.ForgeUsername(), meta.ModuleName(), nil
+	} else {
+		meta = newConvertMetadata(opts)
 	}
-	name := opts.Name
-	if name == "" {
-		_, name = SplitForgeName(filepath.Base(opts.TargetDir))
-	}
-	return opts.ForgeUser, name, nil
+	return moduleTemplateData{
+		ModuleName: meta.ModuleName(),
+		ForgeUser:  meta.ForgeUsername(),
+		Author:     meta.Author,
+		License:    meta.License,
+		ClassName:  meta.ModuleName(),
+	}, nil
 }
 
-// createMetadata builds metadata.json from opts (filling in the module name
-// from the target directory when it wasn't already resolved from a
-// Modulefile) and writes it.
-func createMetadata(opts ConvertOptions, metadataPath string, out io.Writer) error {
+// newConvertMetadata builds the metadata for a module that has none from
+// opts, filling in the module name from the target directory when it wasn't
+// already resolved from a Modulefile.
+func newConvertMetadata(opts ConvertOptions) module.Metadata {
 	name := opts.Name
 	if name == "" {
 		_, name = SplitForgeName(filepath.Base(opts.TargetDir))
@@ -358,6 +463,12 @@ func createMetadata(opts ConvertOptions, metadataPath string, out io.Writer) err
 	if len(opts.Dependencies) > 0 {
 		meta.Dependencies = opts.Dependencies
 	}
+	return meta
+}
+
+// createMetadata builds metadata.json from opts and writes it.
+func createMetadata(opts ConvertOptions, metadataPath string, out io.Writer) error {
+	meta := newConvertMetadata(opts)
 
 	// A freshly created metadata.json can still fail validation -- a missing
 	// -S/--source, or a Modulefile with a non-semver version -- so warn about

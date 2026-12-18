@@ -2,7 +2,8 @@
 
 Settings that belong to a module rather than to a user live in a
 `jig.toml` in the module root, next to `metadata.json`. It is created by
-[`jig new module`](commands/new.md) and committed to the module
+[`jig new module`](commands/new.md) or
+[`jig convert`](commands/convert.md) and committed to the module
 repository, so everyone working on the module shares it. All sections are
 optional; an absent section means jig's defaults.
 
@@ -28,6 +29,10 @@ paths = []
 [build]
 action     = "deny"
 exceptions = []
+
+# The jig version that created or last converted the module.
+[jig]
+version = "2.1.0"
 ```
 
 ## `[template]`
@@ -75,6 +80,15 @@ Puppet module specification allowlist, `"allow"` packages everything) and
 `exceptions` lists globs treated the opposite way. See the
 [build documentation](commands/build.md#adjusting-the-file-selection) for
 details.
+
+## `[jig]`
+
+`version` is the version of jig that created the module with
+[`jig new module`](commands/new.md) or last ran
+[`jig convert`](commands/convert.md) on it, so you can tell which version's
+behavior and templates it came from. It is informational: jig doesn't act
+on it. `jig renew` leaves it unchanged, and modules from before jig
+recorded it don't have it.
 
 ## Trust decisions are never read from `jig.toml`
 

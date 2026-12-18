@@ -39,6 +39,9 @@ type Options struct {
 	// resolved template variables, recorded in jig.toml.
 	Manifest template.Manifest
 	Vars     map[string]any
+	// JigVersion is recorded in jig.toml's [jig] section as the version that
+	// created the module; empty records nothing.
+	JigVersion string
 }
 
 // moduleTemplateData is the data every template in the module tree renders
