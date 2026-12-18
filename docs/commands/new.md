@@ -34,7 +34,8 @@ If the template declares [template variables](../custom-templates.md#template-va
 the interview also asks for those marked `prompt = true` (except ones
 given with `--template-var`), offering the value from your
 [config file](../configuration.md#template-variables) or the template's
-default. Every resolved value is recorded in the module's `jig.toml`.
+default. Every resolved value is recorded in the module's `jig.toml`,
+along with the [jig version](../jig-toml.md#jig) that created the module.
 
 **Module naming:** jig validates module names against Puppet's naming
 conventions. Violations produce a warning but do not stop scaffolding.

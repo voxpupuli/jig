@@ -185,3 +185,45 @@ func TestModuleTemplate_SameSourceIgnoresVars(t *testing.T) {
 		t.Error("a different commit must not be the same source")
 	}
 }
+
+func TestRecordJigVersion(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"empty file", "", "\n[jig]\nversion = \"2.0.0\"\n"},
+		{"no trailing newline", "[renew] # c", "[renew] # c\n\n[jig]\nversion = \"2.0.0\"\n"},
+		{"replaces value only", "[jig]\n# c\nversion = \"1\"\n\n[renew]\npaths = []\n", "[jig]\n# c\nversion = \"2.0.0\"\n\n[renew]\npaths = []\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, ModuleConfigFileName)
+			if err := os.WriteFile(path, []byte(tc.in), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := RecordJigVersion(dir, "2.0.0"); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// An inline table can't be edited in place; the value must still land.
+	t.Run("inline table falls back to a rewrite", func(t *testing.T) {
+		dir := t.TempDir()
+		in := "jig = { version = \"1\" }\n[renew]\npaths = [\"Gemfile\"]\n"
+		if err := os.WriteFile(filepath.Join(dir, ModuleConfigFileName), []byte(in), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := RecordJigVersion(dir, "2.0.0"); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadModuleConfig(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Jig.Version != "2.0.0" || len(cfg.Renew.Paths) != 1 {
+			t.Errorf("got %+v", cfg)
+		}
+	})
+}

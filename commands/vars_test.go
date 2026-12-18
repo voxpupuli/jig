@@ -84,6 +84,13 @@ func TestNewModuleCmd_ResolvesAndRecordsVars(t *testing.T) {
 	if got := readFile(t, filepath.Join(moduleDir, "README.md")); got != "ci=gitlab junit=true\n" {
 		t.Errorf("README.md: got %q", got)
 	}
+	cfg, err := config.LoadModuleConfig(moduleDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jig.Version != Version() {
+		t.Errorf("[jig] version: got %q, want %q", cfg.Jig.Version, Version())
+	}
 }
 
 func TestNewModuleCmd_FlagBeatsUserConfig(t *testing.T) {
@@ -220,8 +227,8 @@ func TestConvertCmd_DoesNotFetchRecordedURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convert must not need the recorded template url, got: %v (output: %q)", err, out)
 	}
-	if got := readFile(t, filepath.Join(moduleDir, config.ModuleConfigFileName)); got != jigToml {
-		t.Errorf("jig.toml must be untouched, got %q", got)
+	if got := readFile(t, filepath.Join(moduleDir, config.ModuleConfigFileName)); !strings.HasPrefix(got, jigToml+"\n[jig]\n") {
+		t.Errorf("jig.toml must only gain the [jig] section, got %q", got)
 	}
 }
 

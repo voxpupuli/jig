@@ -654,3 +654,131 @@ func TestConvertModule_DryRunChangesNothing(t *testing.T) {
 		t.Errorf("expected dry-run output to describe what would be created, got: %q", out.String())
 	}
 }
+
+// starterPaths are the files convert adds only when they're missing.
+var starterPaths = []string{"README.md", "CHANGELOG.md", ".rubocop.yml", "hiera.yaml", "data/common.yaml"}
+
+func TestConvertModule_AddsMissingStarterFiles(t *testing.T) {
+	moduleDir := makeModuleDir(t, "myuser", "mymodule")
+
+	var out strings.Builder
+	opts := ConvertOptions{TargetDir: moduleDir, Out: &out, DryRun: true}
+	if err := ConvertModule(opts); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	for _, name := range starterPaths {
+		path := filepath.Join(moduleDir, name)
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("dry run should not create %s", name)
+		}
+		if !strings.Contains(out.String(), "would create "+path+"\n") {
+			t.Errorf("dry run should report %s, got: %q", name, out.String())
+		}
+	}
+
+	out.Reset()
+	opts.DryRun = false
+	if err := ConvertModule(opts); err != nil {
+		t.Fatalf("convert: %v", err)
+	}
+	for _, name := range starterPaths {
+		if readModuleFile(t, moduleDir, name) == "" {
+			t.Errorf("%s is empty", name)
+		}
+	}
+	if got := readModuleFile(t, moduleDir, "README.md"); !strings.HasPrefix(got, "# mymodule\n") {
+		t.Errorf("README.md should be titled with the module name, got %q", got[:40])
+	}
+	if strings.Contains(out.String(), "note: .rubocop.yml") {
+		t.Errorf("a .rubocop.yml jig just created is not a PDK leftover, got: %q", out.String())
+	}
+
+	out.Reset()
+	if err := ConvertModule(opts); err != nil {
+		t.Fatalf("second convert: %v", err)
+	}
+	if strings.Contains(out.String(), "inherit_gem") || strings.Contains(out.String(), "created") {
+		t.Errorf("second convert should have nothing to add or suggest, got: %q", out.String())
+	}
+}
+
+func TestConvertModule_KeepsExistingStarterFiles(t *testing.T) {
+	moduleDir := makeModuleDir(t, "myuser", "mymodule")
+	existing := []string{"readme.markdown", "CHANGELOG", ".rubocop.yml", "hiera.yaml"}
+	for _, name := range existing {
+		writeModuleFile(t, moduleDir, name, "mine\n")
+	}
+
+	if err := ConvertModule(ConvertOptions{TargetDir: moduleDir, Out: &strings.Builder{}}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, name := range existing {
+		if got := readModuleFile(t, moduleDir, name); got != "mine\n" {
+			t.Errorf("%s was changed to %q", name, got)
+		}
+	}
+	for _, name := range []string{"README.md", "CHANGELOG.md", "data/common.yaml"} {
+		if _, err := os.Stat(filepath.Join(moduleDir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s should not be added alongside an existing equivalent", name)
+		}
+	}
+}
+
+// Data without a hiera.yaml gets the hiera.yaml but keeps its values.
+func TestConvertModule_KeepsExistingHieraData(t *testing.T) {
+	moduleDir := makeModuleDir(t, "myuser", "mymodule")
+	writeModuleFile(t, moduleDir, "data/common.yaml", "mymodule::a: 1\n")
+
+	if err := ConvertModule(ConvertOptions{TargetDir: moduleDir, Out: &strings.Builder{}}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	readModuleFile(t, moduleDir, "hiera.yaml")
+	if got := readModuleFile(t, moduleDir, "data/common.yaml"); got != "mymodule::a: 1\n" {
+		t.Errorf("data/common.yaml was changed to %q", got)
+	}
+}
+
+func TestConvertModule_RendersRakefileWithModuleData(t *testing.T) {
+	moduleDir := makeModuleDir(t, "myuser", "mymodule")
+	if err := ConvertModule(ConvertOptions{TargetDir: moduleDir, Out: &strings.Builder{}}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got := readModuleFile(t, moduleDir, "Rakefile")
+	if strings.Contains(got, "<no value>") || !strings.Contains(got, "'myuser-mymodule'") {
+		t.Errorf("Rakefile not rendered with the module's metadata: %q", got)
+	}
+}
+
+func TestConvertModule_RecordsJigVersion(t *testing.T) {
+	moduleDir := makeModuleDir(t, "myuser", "mymodule")
+	// A template variable of the same name must not be mistaken for it.
+	original := "# keep me\n[template.vars]\nversion = \"mine\"\n"
+	writeModuleFile(t, moduleDir, config.ModuleConfigFileName, original)
+
+	var out strings.Builder
+	convert := func(version string, dryRun bool) string {
+		t.Helper()
+		out.Reset()
+		if err := ConvertModule(ConvertOptions{TargetDir: moduleDir, Out: &out, JigVersion: version, DryRun: dryRun}); err != nil {
+			t.Fatalf("convert with %s: %v", version, err)
+		}
+		return readModuleFile(t, moduleDir, config.ModuleConfigFileName)
+	}
+
+	if got := convert("2.1.0", true); got != original {
+		t.Errorf("dry run changed jig.toml: %q", got)
+	}
+	if !strings.Contains(out.String(), "would update [jig] in") {
+		t.Errorf("dry run should report the update, got: %q", out.String())
+	}
+	if got, want := convert("2.1.0", false), original+"\n[jig]\nversion = \"2.1.0\"\n"; got != want {
+		t.Errorf("first convert: got %q, want %q", got, want)
+	}
+	convert("2.1.0", false)
+	if strings.Contains(out.String(), "updated") {
+		t.Errorf("same version must not update jig.toml, got: %q", out.String())
+	}
+	if got, want := convert("2.2.0", false), original+"\n[jig]\nversion = \"2.2.0\"\n"; got != want {
+		t.Errorf("newer version: got %q, want %q", got, want)
+	}
+}

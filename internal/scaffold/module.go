@@ -96,6 +96,7 @@ func NewModule(opts Options) error {
 			Commit: opts.TemplateCommit,
 			Vars:   opts.Vars,
 		},
+		Jig: config.JigConfig{Version: opts.JigVersion},
 	}
 	if err := moduleConfig.Write(moduleDir); err != nil {
 		return err

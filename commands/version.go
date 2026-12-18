@@ -10,7 +10,7 @@ import (
 
 // version is stamped by release builds via
 //
-//	-ldflags "-X github.com/voxpupuli/jig/commands.version=x.y.z"
+//	-ldflags "-X github.com/voxpupuli/jig/v2/commands.version=x.y.z"
 //
 // and stays empty for plain `go build` / `go install` builds, where Version
 // falls back to the module version Go embeds in the binary.

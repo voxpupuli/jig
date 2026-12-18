@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 
 	toml "github.com/pelletier/go-toml/v2"
 	"github.com/voxpupuli/jig/v2/internal/template"
@@ -37,6 +39,14 @@ type ModuleConfig struct {
 	Template ModuleTemplate `toml:"template,omitempty"`
 	Renew    RenewConfig    `toml:"renew,omitempty"`
 	Build    BuildConfig    `toml:"build,omitempty"`
+	Jig      JigConfig      `toml:"jig,omitempty"`
+}
+
+// JigConfig records which jig the module came from. Version is the jig that
+// created the module (`jig new module`) or last converted it (`jig convert`);
+// it is informational, and empty for modules from before it was recorded.
+type JigConfig struct {
+	Version string `toml:"version,omitempty"`
 }
 
 // ModuleTemplate records which template source the module was scaffolded
@@ -139,6 +149,8 @@ const moduleConfigHeader = `# Per-module jig configuration.
 # [build]     action = "allow" or "deny" (default "deny") with exceptions =
 #             [...]. Deny packages only the Puppet module spec allowlist plus
 #             the exceptions; allow packages everything except the exceptions.
+# [jig]       version = the jig version that created or last converted this
+#             module.
 `
 
 // Write saves the config as jig.toml in the module directory.
@@ -149,6 +161,47 @@ func (c ModuleConfig) Write(dir string) error {
 	}
 	path := filepath.Join(dir, ModuleConfigFileName)
 	if err := os.WriteFile(path, append([]byte(moduleConfigHeader+"\n"), content...), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	return nil
+}
+
+// jigVersionLine matches up to the value of version inside the
+// [jig] table, without running past the start of the next table.
+var jigVersionLine = regexp.MustCompile(`(?m)^\[jig\][^\n]*\n(?:[^\[\n][^\n]*\n|\n)*?version[ \t]*=[ \t]*([^\r\n]*)`)
+
+// RecordJigVersion sets [jig] version in the module's existing
+// jig.toml. It edits the text in place, since every convert with a newer jig
+// changes this value and Write would drop the user's comments each time. A
+// layout the edit can't handle falls back to Write.
+func RecordJigVersion(dir, version string) error {
+	path := filepath.Join(dir, ModuleConfigFileName)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("failed to read %s: %w", path, err)
+	}
+
+	var edited string
+	if loc := jigVersionLine.FindSubmatchIndex(content); loc != nil {
+		edited = string(content[:loc[2]]) + strconv.Quote(version) + string(content[loc[3]:])
+	} else {
+		edited = string(content)
+		if edited != "" && edited[len(edited)-1] != '\n' {
+			edited += "\n"
+		}
+		edited += "\n[jig]\nversion = " + strconv.Quote(version) + "\n"
+	}
+
+	var check ModuleConfig
+	if err := toml.Unmarshal([]byte(edited), &check); err != nil || check.Jig.Version != version {
+		cfg, err := LoadModuleConfig(dir)
+		if err != nil {
+			return err
+		}
+		cfg.Jig.Version = version
+		return cfg.Write(dir)
+	}
+	if err := os.WriteFile(path, []byte(edited), 0644); err != nil {
 		return fmt.Errorf("failed to write %s: %w", path, err)
 	}
 	return nil
