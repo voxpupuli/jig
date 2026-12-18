@@ -22,8 +22,9 @@ container runner (see [Running through voxbox](../voxbox.md)).
 
 With no flags all three checks run. Passing one or more flags runs only
 the selected checks, e.g. `jig validate -s` for syntax only or
-`jig validate -sl` to skip rubocop. Checks run in order and stop at the
-first failure, propagating its exit code.
+`jig validate -sl` to skip rubocop. Checks run in order, and
+every selected check runs even if an earlier one fails. Failed checks are
+summarised at the end, and the exit code is that of the first failure.
 
 Any arguments after `--` are passed through verbatim to each underlying
 rake invocation.

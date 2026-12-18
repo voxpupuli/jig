@@ -35,18 +35,14 @@ func (a *App) validateCmd() *cobra.Command {
 
 By default all checks run: syntax (rake validate), puppet-lint (rake lint)
 and rubocop (rake rubocop). Pass one or more selection flags to run only
-those checks. Arguments after -- are forwarded to each rake invocation.`,
+those checks. Every selected check runs even if an earlier one fails; the
+exit code is that of the first failing check. Arguments after -- are
+forwarded to each rake invocation.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// One rake invocation per task: the voxbox entrypoint only honours
 			// a single task per run (#64), and locally the behaviour is the
-			// same. A failing task exits with the child's code, so later tasks
-			// only run once the earlier ones pass.
-			for _, task := range validateTasks(syntax, lint, rubocop) {
-				if err := a.runRake(append([]string{task}, args...)); err != nil {
-					return err
-				}
-			}
-			return nil
+			// same. Every task runs even if an earlier one fails (#106).
+			return a.runRakeTasks(validateTasks(syntax, lint, rubocop), args)
 		},
 	}
 
